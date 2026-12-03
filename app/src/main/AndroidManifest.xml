@@ -13,7 +13,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Simple Video Merger"
+        android:label="Hex Encoder"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 

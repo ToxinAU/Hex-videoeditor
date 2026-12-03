@@ -1,4 +1,4 @@
-# Simple Video Merger
+# Hex Encoder
 
 Native Android app (Java, no XML layouts) that merges exactly two videos into one MP4 using
 AndroidX Media3 Transformer 1.4.1. Package `com.hexvai.videomerger`, minSdk 24, targetSdk 34.
@@ -20,7 +20,7 @@ Trimming, a resolution limit or muting forces a re-encode (stream copy is only u
    **high-bitrate re-encode** (H.264, or HEVC when both sources are HEVC). Nothing is upscaled:
    with different resolutions the larger clip is scaled down to the smaller clip's frame size.
 4. The UI states which path is used and never calls re-encoded output lossless.
-5. The result is written to a cache file, copied into `Movies/SimpleVideoMerger` via MediaStore,
+5. The result is written to a cache file, copied into `Movies/HexEncoder` via MediaStore,
    and the cache file is deleted (also on cancel/failure).
 
 ## Build

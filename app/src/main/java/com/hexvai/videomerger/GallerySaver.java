@@ -21,12 +21,12 @@ import java.util.Locale;
 /** Copies the finished temporary MP4 into the public gallery using MediaStore. */
 public final class GallerySaver {
 
-    private static final String FOLDER = "SimpleVideoMerger";
+    private static final String FOLDER = "HexEncoder";
 
     private GallerySaver() {}
 
     public static String newFileName() {
-        return "Merged_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
+        return "HexEncoder_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
     }
 
     /** Streams the file into MediaStore (64 KB buffer, never the whole file in RAM). Blocking. */

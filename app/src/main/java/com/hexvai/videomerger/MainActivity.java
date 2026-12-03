@@ -188,7 +188,7 @@ public class MainActivity extends Activity implements ExportManager.Listener {
             }
         });
 
-        col.addView(UIHelper.text(this, "Simple Video Merger", 26, UIHelper.TEXT, true));
+        col.addView(UIHelper.text(this, "Hex Encoder", 26, UIHelper.TEXT, true));
         TextView sub = UIHelper.text(this, "Join two videos into one MP4 – no re-encoding when possible.",
                 14, UIHelper.TEXT_DIM, false);
         col.addView(sub, UIHelper.matchWrap(this, 6));

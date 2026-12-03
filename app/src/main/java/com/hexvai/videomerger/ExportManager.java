@@ -259,7 +259,7 @@ public final class ExportManager {
                         }
                         outputUri = fSaved;
                         state = State.SUCCESS;
-                        statusLine = "Saved to Gallery (Movies/SimpleVideoMerger).";
+                        statusLine = "Saved to Gallery (Movies/HexEncoder).";
                         detailLine = describeResult(result, plan);
                         ExportService.showResult(app, "Merge complete", statusLine);
                         notifyListener();
