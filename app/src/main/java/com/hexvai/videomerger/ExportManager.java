@@ -56,6 +56,7 @@ public final class ExportManager {
     private boolean attemptedFallback;
     private VideoMerger.Plan activePlan;
     private int maxShortSide;
+    private String outputName = "";
 
     private final Runnable progressPoller = new Runnable() {
         @Override
@@ -104,11 +105,12 @@ public final class ExportManager {
     // ------------------------------------------------------------------ control
 
     /** Starts exporting. Ignored (returns false) if an export is already running. */
-    public boolean start(VideoInfo a, VideoInfo b, int maxShortSideLimit) {
+    public boolean start(VideoInfo a, VideoInfo b, int maxShortSideLimit, String fileName) {
         if (isBusy()) return false;
         first = a;
         second = b;
         maxShortSide = maxShortSideLimit;
+        outputName = fileName == null ? "" : fileName;
         outputUri = null;
         progress = 0;
         attemptedFallback = false;
@@ -231,6 +233,7 @@ public final class ExportManager {
         notifyListener();
 
         final File src = tempFile;
+        final String targetName = outputName;
         final VideoMerger.Plan plan = activePlan;
         final int token = runToken;
         io.execute(new Runnable() {
@@ -239,7 +242,7 @@ public final class ExportManager {
                 Uri saved = null;
                 String error = null;
                 try {
-                    saved = GallerySaver.save(app, src, GallerySaver.newFileName());
+                    saved = GallerySaver.save(app, src, targetName);
                 } catch (IOException e) {
                     error = e.getMessage() != null ? e.getMessage() : "Unknown storage error.";
                 } catch (RuntimeException e) {

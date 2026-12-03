@@ -25,6 +25,15 @@ public final class GallerySaver {
 
     private GallerySaver() {}
 
+    /** Turns user text into a safe "<name>.mp4"; empty input gives the automatic name. */
+    public static String sanitizeName(String raw) {
+        String n = raw == null ? "" : raw.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+        n = n.replaceAll("(?i)\\.mp4$", "").trim();
+        if (n.length() > 80) n = n.substring(0, 80).trim();
+        if (n.isEmpty() || n.replace(".", "").isEmpty()) return newFileName();
+        return n + ".mp4";
+    }
+
     public static String newFileName() {
         return "HexEncoder_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
     }
@@ -32,6 +41,7 @@ public final class GallerySaver {
     /** Streams the file into MediaStore (64 KB buffer, never the whole file in RAM). Blocking. */
     @SuppressWarnings("deprecation")
     public static Uri save(Context context, File source, String displayName) throws IOException {
+        displayName = sanitizeName(displayName);
         if (!source.exists() || source.length() == 0) {
             throw new IOException("The merged file is missing or empty.");
         }
@@ -53,6 +63,11 @@ public final class GallerySaver {
                 throw new IOException("Could not create the Movies/" + FOLDER + " folder.");
             }
             legacyTarget = new File(dir, displayName);
+            if (legacyTarget.exists()) {   // never overwrite on Android 7-9 (Android 10+ renames automatically)
+                displayName = displayName.replaceAll("\\.mp4$", "") + "_" + System.currentTimeMillis() + ".mp4";
+                legacyTarget = new File(dir, displayName);
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+            }
             values.put(MediaStore.MediaColumns.DATA, legacyTarget.getAbsolutePath());
         }
 

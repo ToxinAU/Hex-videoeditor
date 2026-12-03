@@ -9,9 +9,14 @@ AndroidX Media3 Transformer 1.4.1. Package `com.hexvai.videomerger`, minSdk 24, 
 - **Trim** start/end of each clip (seconds or mm:ss)
 - **Sound on/off** per clip (silence is generated if only one clip has sound)
 - Progress %, cancel, notifications, background-safe export
+- **Speed** per clip (0.5x / 1x / 1.5x / 2x), with audio sped up to match
+- **Volume** per clip (100% / 50% / off / 150%)
+- **Rotate** per clip in 90° steps
+- **Custom output file name** (optional; saved to `Movies/HexEncoder`)
+- Screen stays on while exporting
 - **Share** or open the result after saving to the Gallery
 
-Trimming, a resolution limit or muting forces a re-encode (stream copy is only used for untouched, compatible clips).
+Trimming, a resolution limit, speed, rotation or volume changes force a re-encode (stream copy is only used for untouched, compatible clips).
 
 ## How merging works
 1. Both videos are inspected (codec, resolution, frame rate, bitrate, rotation, duration, audio).

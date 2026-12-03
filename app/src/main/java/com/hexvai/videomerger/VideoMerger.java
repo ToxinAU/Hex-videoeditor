@@ -6,7 +6,14 @@ import android.media.MediaCodecInfo;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
+import androidx.media3.common.C;
 import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.audio.ChannelMixingAudioProcessor;
+import androidx.media3.common.audio.ChannelMixingMatrix;
+import androidx.media3.common.audio.SpeedChangingAudioProcessor;
+import androidx.media3.common.audio.SpeedProvider;
+import androidx.media3.effect.ScaleAndRotateTransformation;
+import androidx.media3.effect.SpeedChangeEffect;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.DefaultEncoderFactory;
@@ -61,6 +68,8 @@ public final class VideoMerger {
         Plan p = new Plan();
         List<String> reasons = new ArrayList<>();
         boolean trim = a.isTrimmed() || b.isTrimmed();
+        boolean videoEdited = a.hasVideoEdits() || b.hasVideoEdits();
+        boolean audioEdited = a.hasAudioEdits() || b.hasAudioEdits();
 
         // ---- video ----
         boolean sameCodec = a.videoMime.equals(b.videoMime);
@@ -92,9 +101,10 @@ public final class VideoMerger {
         if (!sameRotation) reasons.add("different orientations");
         if (!sameFps) reasons.add("different frame rates");
         if (trim) reasons.add("trimmed clips");
+        if (videoEdited) reasons.add("speed or rotation changes");
         if (capNeeded) reasons.add("the chosen output size (" + tw + "×" + th + ")");
 
-        p.copyVideo = allowCopy && sameCodec && sameSize && sameRotation && sameFps && !trim && !capNeeded;
+        p.copyVideo = allowCopy && sameCodec && sameSize && sameRotation && sameFps && !trim && !capNeeded && !videoEdited;
 
         // ---- audio (muted clips count as having no audio) ----
         boolean aAudio = a.hasAudio && !a.muted;
@@ -107,7 +117,8 @@ public final class VideoMerger {
         } else if (bothAudio && !sameAudio) {
             reasons.add("different audio formats");
         }
-        p.copyAudio = allowCopy && sameAudio && !trim;
+        if (audioEdited && !videoEdited) reasons.add("speed or volume changes");
+        p.copyAudio = allowCopy && sameAudio && !trim && !audioEdited;
         p.forceAudioTrack = aAudio != bAudio;
 
         // ---- re-encode parameters ----
@@ -181,12 +192,48 @@ public final class VideoMerger {
             }
             EditedMediaItem.Builder eb = new EditedMediaItem.Builder(mb.build());
             if (info.muted) eb.setRemoveAudio(true);
-            if (!p.copyVideo && p.targetWidth > 0) {
-                Effect fit = Presentation.createForWidthAndHeight(
-                        p.targetWidth, p.targetHeight, Presentation.LAYOUT_SCALE_TO_FIT);
-                eb.setEffects(new Effects(
-                        Collections.<AudioProcessor>emptyList(),
-                        Collections.singletonList(fit)));
+            List<Effect> videoEffects = new ArrayList<>();
+            List<AudioProcessor> audioProcessors = new ArrayList<>();
+            if (!p.copyVideo) {
+                if (info.rotateDegrees != 0) {
+                    // ScaleAndRotateTransformation rotates counterclockwise; the UI is clockwise.
+                    videoEffects.add(new ScaleAndRotateTransformation.Builder()
+                            .setRotationDegrees((360 - info.rotateDegrees) % 360)
+                            .build());
+                }
+                if (info.speed != 1f) {
+                    videoEffects.add(new SpeedChangeEffect(info.speed));
+                }
+                if (p.targetWidth > 0) {
+                    videoEffects.add(Presentation.createForWidthAndHeight(
+                            p.targetWidth, p.targetHeight, Presentation.LAYOUT_SCALE_TO_FIT));
+                }
+            }
+            if (!p.copyAudio && info.hasAudio && !info.muted) {
+                if (info.speed != 1f) {
+                    final float speed = info.speed;
+                    audioProcessors.add(new SpeedChangingAudioProcessor(new SpeedProvider() {
+                        @Override
+                        public float getSpeed(long timeUs) {
+                            return speed;
+                        }
+
+                        @Override
+                        public long getNextSpeedChangeTimeUs(long timeUs) {
+                            return C.TIME_UNSET;
+                        }
+                    }));
+                }
+                if (info.volume != 1f && info.audioChannels > 0) {
+                    ChannelMixingAudioProcessor mixer = new ChannelMixingAudioProcessor();
+                    mixer.putChannelMixingMatrix(ChannelMixingMatrix
+                            .create(info.audioChannels, info.audioChannels)
+                            .scaleBy(info.volume));
+                    audioProcessors.add(mixer);
+                }
+            }
+            if (!videoEffects.isEmpty() || !audioProcessors.isEmpty()) {
+                eb.setEffects(new Effects(audioProcessors, videoEffects));
             }
             items.add(eb.build());
         }

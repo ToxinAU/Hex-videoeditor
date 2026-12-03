@@ -29,6 +29,18 @@ public final class VideoInfo {
     public long trimStartMs;   // 0 = from the beginning
     public long trimEndMs;     // 0 = to the end
     public boolean muted;
+    public float volume = 1f;      // 1 = unchanged; 0 = muted
+    public float speed = 1f;       // playback speed multiplier
+    public int rotateDegrees;      // extra clockwise rotation: 0, 90, 180, 270
+
+    public boolean hasVideoEdits() {
+        return rotateDegrees != 0 || speed != 1f;
+    }
+
+    /** True when the audio samples must be processed (so stream copy is impossible). */
+    public boolean hasAudioEdits() {
+        return hasAudio && !muted && (speed != 1f || volume != 1f);
+    }
 
     public boolean isTrimmed() {
         return trimStartMs > 0 || (trimEndMs > 0 && trimEndMs < durationMs);
@@ -40,17 +52,19 @@ public final class VideoInfo {
 
     /** Length that ends up in the merged file. */
     public long effectiveDurationMs() {
-        return Math.max(0, clipEndMs() - trimStartMs);
+        return Math.max(0, Math.round((clipEndMs() - trimStartMs) / (double) speed));
     }
 
     /** Width as displayed (after applying rotation). */
     public int orientedWidth() {
-        return (rotation == 90 || rotation == 270) ? height : width;
+        int r = (rotation + rotateDegrees) % 360;
+        return (r == 90 || r == 270) ? height : width;
     }
 
     /** Height as displayed (after applying rotation). */
     public int orientedHeight() {
-        return (rotation == 90 || rotation == 270) ? width : height;
+        int r = (rotation + rotateDegrees) % 360;
+        return (r == 90 || r == 270) ? width : height;
     }
 
     public boolean isHevc() {

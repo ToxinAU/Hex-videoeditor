@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.text.InputType;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -40,6 +41,11 @@ public class MainActivity extends Activity implements ExportManager.Listener {
     private static final String KEY_END = "trimEnd";
     private static final String KEY_MUTE = "mute";
     private static final String KEY_QUALITY = "quality";
+    private static final String KEY_VOLUME = "volume";
+    private static final String KEY_SPEED = "speed";
+    private static final String KEY_ROT = "rotate";
+    private static final float[] VOLUMES = {1f, 0.5f, 0f, 1.5f};
+    private static final float[] SPEEDS = {1f, 1.5f, 2f, 0.5f};
     private static final String[] QUALITY_LABELS = {"Original", "1080p", "720p"};
     private static final int[] QUALITY_CAPS = {0, 1080, 720};
 
@@ -68,6 +74,12 @@ public class MainActivity extends Activity implements ExportManager.Listener {
     private final long[] pendingStart = new long[2];       // restored after recreation
     private final long[] pendingEnd = new long[2];
     private final boolean[] pendingMute = new boolean[2];
+    private final float[] pendingVolume = {1f, 1f};
+    private final float[] pendingSpeed = {1f, 1f};
+    private final int[] pendingRot = new int[2];
+    private final Button[] slotSpeed = new Button[2];
+    private final Button[] slotRotate = new Button[2];
+    private EditText nameInput;
     private Button shareButton;
 
     private Button swapButton;
@@ -101,6 +113,9 @@ public class MainActivity extends Activity implements ExportManager.Listener {
                 pendingStart[i] = savedInstanceState.getLong(KEY_START + i, 0);
                 pendingEnd[i] = savedInstanceState.getLong(KEY_END + i, 0);
                 pendingMute[i] = savedInstanceState.getBoolean(KEY_MUTE + i, false);
+                pendingVolume[i] = savedInstanceState.getFloat(KEY_VOLUME + i, 1f);
+                pendingSpeed[i] = savedInstanceState.getFloat(KEY_SPEED + i, 1f);
+                pendingRot[i] = savedInstanceState.getInt(KEY_ROT + i, 0);
                 String s = savedInstanceState.getString(KEY_URI + i);
                 if (s != null) loadVideo(i, Uri.parse(s));
             }
@@ -118,6 +133,9 @@ public class MainActivity extends Activity implements ExportManager.Listener {
                 out.putLong(KEY_START + i, videos[i].trimStartMs);
                 out.putLong(KEY_END + i, videos[i].trimEndMs);
                 out.putBoolean(KEY_MUTE + i, videos[i].muted);
+                out.putFloat(KEY_VOLUME + i, videos[i].volume);
+                out.putFloat(KEY_SPEED + i, videos[i].speed);
+                out.putInt(KEY_ROT + i, videos[i].rotateDegrees);
             }
         }
     }
@@ -229,6 +247,15 @@ public class MainActivity extends Activity implements ExportManager.Listener {
             qRow.addView(qualityButtons[q], rowParams(q == 0 ? 0 : 8));
         }
         info.addView(qRow, UIHelper.matchWrap(this, 10));
+
+        nameInput = new EditText(this);
+        nameInput.setHint("File name (optional)");
+        nameInput.setHintTextColor(UIHelper.TEXT_DIM);
+        nameInput.setTextColor(UIHelper.TEXT);
+        nameInput.setTextSize(14);
+        nameInput.setSingleLine(true);
+        nameInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        info.addView(nameInput, UIHelper.matchWrap(this, 8));
         infoText = UIHelper.text(this, "MP4 · select two videos", 15, UIHelper.TEXT, false);
         info.addView(infoText, UIHelper.matchWrap(this, 6));
         infoNote = UIHelper.text(this, "", 13, UIHelper.TEXT_DIM, false);
@@ -348,12 +375,13 @@ public class MainActivity extends Activity implements ExportManager.Listener {
                 showTrimDialog(slot);
             }
         });
-        slotMute[slot] = UIHelper.button(this, "Sound: on", false);
+        slotMute[slot] = UIHelper.button(this, "Sound: 100%", false);
         slotMute[slot].setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (videos[slot] == null || export.isBusy()) return;
-                videos[slot].muted = !videos[slot].muted;
+                videos[slot].volume = nextValue(VOLUMES, videos[slot].volume);
+                videos[slot].muted = videos[slot].volume <= 0f;
                 export.acknowledge();
                 render();
             }
@@ -361,6 +389,32 @@ public class MainActivity extends Activity implements ExportManager.Listener {
         row2.addView(slotTrim[slot], rowParams(0));
         row2.addView(slotMute[slot], rowParams(8));
         card.addView(row2, UIHelper.matchWrap(this, 8));
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        slotSpeed[slot] = UIHelper.button(this, "Speed: 1x", false);
+        slotSpeed[slot].setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (videos[slot] == null || export.isBusy()) return;
+                videos[slot].speed = nextValue(SPEEDS, videos[slot].speed);
+                export.acknowledge();
+                render();
+            }
+        });
+        slotRotate[slot] = UIHelper.button(this, "Rotate: 0°", false);
+        slotRotate[slot].setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (videos[slot] == null || export.isBusy()) return;
+                videos[slot].rotateDegrees = (videos[slot].rotateDegrees + 90) % 360;
+                export.acknowledge();
+                render();
+            }
+        });
+        row3.addView(slotSpeed[slot], rowParams(0));
+        row3.addView(slotRotate[slot], rowParams(8));
+        card.addView(row3, UIHelper.matchWrap(this, 8));
         return card;
     }
 
@@ -382,6 +436,9 @@ public class MainActivity extends Activity implements ExportManager.Listener {
                 pendingStart[slot] = 0;
                 pendingEnd[slot] = 0;
                 pendingMute[slot] = false;
+        pendingVolume[slot] = 1f;
+        pendingSpeed[slot] = 1f;
+        pendingRot[slot] = 0;
                 loadVideo(slot, uri);
             }
         }
@@ -419,11 +476,17 @@ public class MainActivity extends Activity implements ExportManager.Listener {
                                 fInfo.trimStartMs = pendingStart[slot];
                                 fInfo.trimEndMs = pendingEnd[slot];
                                 fInfo.muted = pendingMute[slot];
+                                fInfo.volume = pendingVolume[slot];
+                                fInfo.speed = pendingSpeed[slot];
+                                fInfo.rotateDegrees = pendingRot[slot];
                                 if (fInfo.trimEndMs > fInfo.durationMs) fInfo.trimEndMs = 0;
                             }
                             pendingStart[slot] = 0;
                             pendingEnd[slot] = 0;
                             pendingMute[slot] = false;
+        pendingVolume[slot] = 1f;
+        pendingSpeed[slot] = 1f;
+        pendingRot[slot] = 0;
                             if (fError != null) {
                                 Toast.makeText(MainActivity.this, fError, Toast.LENGTH_LONG).show();
                             }
@@ -442,6 +505,9 @@ public class MainActivity extends Activity implements ExportManager.Listener {
         pendingStart[slot] = 0;
         pendingEnd[slot] = 0;
         pendingMute[slot] = false;
+        pendingVolume[slot] = 1f;
+        pendingSpeed[slot] = 1f;
+        pendingRot[slot] = 0;
         analyzeToken[slot]++;
         analyzing[slot] = false;
         stopPreviewIfShowing(slot);
@@ -474,7 +540,8 @@ public class MainActivity extends Activity implements ExportManager.Listener {
     private void startExport() {
         if (export.isBusy() || videos[0] == null || videos[1] == null) return;
         preview.release();
-        export.start(videos[0], videos[1], QUALITY_CAPS[quality]);
+        export.start(videos[0], videos[1], QUALITY_CAPS[quality],
+                nameInput.getText().toString());
     }
 
     /** Returns true when the export can start right now. */
@@ -523,6 +590,18 @@ public class MainActivity extends Activity implements ExportManager.Listener {
             Toast.makeText(this, "No app available to play the video. Find it in your Gallery.",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Returns the entry after {@code current} in {@code values}, wrapping around. */
+    private static float nextValue(float[] values, float current) {
+        for (int i = 0; i < values.length; i++) {
+            if (Math.abs(values[i] - current) < 0.001f) return values[(i + 1) % values.length];
+        }
+        return values[0];
+    }
+
+    private static String speedLabel(float s) {
+        return Math.abs(s - Math.round(s)) < 0.001f ? Math.round(s) + "x" : s + "x";
     }
 
     private void shareOutput() {
@@ -662,7 +741,12 @@ public class MainActivity extends Activity implements ExportManager.Listener {
             UIHelper.setEnabledLook(slotTrim[i], v != null && !busy);
             slotTrim[i].setText(v != null && v.isTrimmed() ? "Trim ✓" : "Trim");
             UIHelper.setEnabledLook(slotMute[i], v != null && v.hasAudio && !busy);
-            slotMute[i].setText(v != null && v.hasAudio && v.muted ? "Sound: off" : "Sound: on");
+            slotMute[i].setText(v == null || !v.hasAudio ? "No sound"
+                    : v.muted ? "Sound: off" : "Sound: " + Math.round(v.volume * 100) + "%");
+            UIHelper.setEnabledLook(slotSpeed[i], v != null && !busy);
+            slotSpeed[i].setText("Speed: " + speedLabel(v == null ? 1f : v.speed));
+            UIHelper.setEnabledLook(slotRotate[i], v != null && !busy);
+            slotRotate[i].setText("Rotate: " + (v == null ? 0 : v.rotateDegrees) + "°");
         }
 
         boolean both = videos[0] != null && videos[1] != null;
@@ -695,6 +779,11 @@ public class MainActivity extends Activity implements ExportManager.Listener {
         UIHelper.setEnabledLook(mergeButton, both && !busy && !analyzing[0] && !analyzing[1]);
         mergeButton.setText(busy ? "Merging…" : "Merge Videos");
 
+        if (busy) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         progressBox.setVisibility(busy ? View.VISIBLE : View.GONE);
         if (busy) {
             boolean saving = st == ExportManager.State.SAVING;
