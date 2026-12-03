@@ -3,6 +3,16 @@
 Native Android app (Java, no XML layouts) that merges exactly two videos into one MP4 using
 AndroidX Media3 Transformer 1.4.1. Package `com.hexvai.videomerger`, minSdk 24, targetSdk 34.
 
+## Features
+- Pick two videos, preview, swap order, replace/remove
+- **Output quality:** Original / 1080p / 720p (limits the shorter side, never upscales)
+- **Trim** start/end of each clip (seconds or mm:ss)
+- **Sound on/off** per clip (silence is generated if only one clip has sound)
+- Progress %, cancel, notifications, background-safe export
+- **Share** or open the result after saving to the Gallery
+
+Trimming, a resolution limit or muting forces a re-encode (stream copy is only used for untouched, compatible clips).
+
 ## How merging works
 1. Both videos are inspected (codec, resolution, frame rate, bitrate, rotation, duration, audio).
 2. If video (and audio) formats match, Transformer **stream-copies** them (no re-encoding).

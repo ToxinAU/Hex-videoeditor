@@ -55,6 +55,7 @@ public final class ExportManager {
     private File tempFile;
     private boolean attemptedFallback;
     private VideoMerger.Plan activePlan;
+    private int maxShortSide;
 
     private final Runnable progressPoller = new Runnable() {
         @Override
@@ -103,10 +104,11 @@ public final class ExportManager {
     // ------------------------------------------------------------------ control
 
     /** Starts exporting. Ignored (returns false) if an export is already running. */
-    public boolean start(VideoInfo a, VideoInfo b) {
+    public boolean start(VideoInfo a, VideoInfo b, int maxShortSideLimit) {
         if (isBusy()) return false;
         first = a;
         second = b;
+        maxShortSide = maxShortSideLimit;
         outputUri = null;
         progress = 0;
         attemptedFallback = false;
@@ -167,7 +169,7 @@ public final class ExportManager {
 
     private void launchAttempt(boolean allowCopy) {
         final int token = ++runToken;
-        activePlan = VideoMerger.plan(first, second, allowCopy);
+        activePlan = VideoMerger.plan(first, second, allowCopy, maxShortSide);
         if (tempFile.exists()) //noinspection ResultOfMethodCallIgnored
             tempFile.delete();
         try {

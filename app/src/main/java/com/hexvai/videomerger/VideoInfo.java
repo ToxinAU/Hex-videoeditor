@@ -25,6 +25,24 @@ public final class VideoInfo {
     public int audioSampleRate;
     public int audioChannels;
 
+    // User edits (not read from the file)
+    public long trimStartMs;   // 0 = from the beginning
+    public long trimEndMs;     // 0 = to the end
+    public boolean muted;
+
+    public boolean isTrimmed() {
+        return trimStartMs > 0 || (trimEndMs > 0 && trimEndMs < durationMs);
+    }
+
+    public long clipEndMs() {
+        return (trimEndMs > 0 && trimEndMs < durationMs) ? trimEndMs : durationMs;
+    }
+
+    /** Length that ends up in the merged file. */
+    public long effectiveDurationMs() {
+        return Math.max(0, clipEndMs() - trimStartMs);
+    }
+
     /** Width as displayed (after applying rotation). */
     public int orientedWidth() {
         return (rotation == 90 || rotation == 270) ? height : width;

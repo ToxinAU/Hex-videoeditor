@@ -53,50 +53,78 @@ public final class VideoMerger {
     /**
      * Inspects both videos.
      *
-     * @param allowCopy false forces the re-encode path (used as fallback when stream copy fails)
+     * @param allowCopy     false forces the re-encode path (used as fallback when stream copy fails)
+     * @param maxShortSide  0 = keep original resolution; otherwise the output's shorter side is
+     *                      limited to this many pixels (e.g. 1080, 720). Never upscales.
      */
-    public static Plan plan(VideoInfo a, VideoInfo b, boolean allowCopy) {
+    public static Plan plan(VideoInfo a, VideoInfo b, boolean allowCopy, int maxShortSide) {
         Plan p = new Plan();
         List<String> reasons = new ArrayList<>();
+        boolean trim = a.isTrimmed() || b.isTrimmed();
 
         // ---- video ----
         boolean sameCodec = a.videoMime.equals(b.videoMime);
         boolean sameSize = a.width == b.width && a.height == b.height;
         boolean sameRotation = a.rotation == b.rotation;
         boolean sameFps = a.frameRate <= 0 || b.frameRate <= 0 || Math.abs(a.frameRate - b.frameRate) < 0.5f;
+        boolean orientedSame = a.orientedWidth() == b.orientedWidth() && a.orientedHeight() == b.orientedHeight();
+
+        // Frame size the output would have without a resolution limit (smaller clip wins: no upscaling).
+        long areaA = (long) a.orientedWidth() * a.orientedHeight();
+        long areaB = (long) b.orientedWidth() * b.orientedHeight();
+        VideoInfo smaller = areaA <= areaB ? a : b;
+        int tw = even(smaller.orientedWidth());
+        int th = even(smaller.orientedHeight());
+        boolean capNeeded = false;
+        if (maxShortSide > 0) {
+            int shortSide = Math.min(tw, th);
+            if (shortSide > maxShortSide) {
+                double scale = (double) maxShortSide / shortSide;
+                tw = even((int) Math.round(tw * scale));
+                th = even((int) Math.round(th * scale));
+                capNeeded = true;
+            }
+        }
+
         if (!sameCodec) reasons.add("different video codecs (" + a.videoCodecLabel() + " / " + b.videoCodecLabel() + ")");
         if (!sameSize) reasons.add("different resolutions (" + a.orientedWidth() + "×" + a.orientedHeight()
                 + " / " + b.orientedWidth() + "×" + b.orientedHeight() + ")");
         if (!sameRotation) reasons.add("different orientations");
         if (!sameFps) reasons.add("different frame rates");
-        p.copyVideo = allowCopy && sameCodec && sameSize && sameRotation && sameFps;
+        if (trim) reasons.add("trimmed clips");
+        if (capNeeded) reasons.add("the chosen output size (" + tw + "×" + th + ")");
 
-        // ---- audio ----
-        boolean bothAudio = a.hasAudio && b.hasAudio;
+        p.copyVideo = allowCopy && sameCodec && sameSize && sameRotation && sameFps && !trim && !capNeeded;
+
+        // ---- audio (muted clips count as having no audio) ----
+        boolean aAudio = a.hasAudio && !a.muted;
+        boolean bAudio = b.hasAudio && !b.muted;
+        boolean bothAudio = aAudio && bAudio;
         boolean sameAudio = bothAudio && a.audioMime.equals(b.audioMime)
                 && a.audioSampleRate == b.audioSampleRate && a.audioChannels == b.audioChannels;
-        if (a.hasAudio != b.hasAudio) {
-            reasons.add("only one video has audio (silence is added for the other)");
+        if (aAudio != bAudio) {
+            reasons.add("only one clip has sound (silence is added for the other)");
         } else if (bothAudio && !sameAudio) {
             reasons.add("different audio formats");
         }
-        p.copyAudio = allowCopy && sameAudio;
-        p.forceAudioTrack = a.hasAudio != b.hasAudio;
+        p.copyAudio = allowCopy && sameAudio && !trim;
+        p.forceAudioTrack = aAudio != bAudio;
 
         // ---- re-encode parameters ----
         p.outputHevc = a.isHevc() && b.isHevc();
-        long areaA = (long) a.orientedWidth() * a.orientedHeight();
-        long areaB = (long) b.orientedWidth() * b.orientedHeight();
-        if (!p.copyVideo && (a.orientedWidth() != b.orientedWidth() || a.orientedHeight() != b.orientedHeight())) {
-            // Never upscale: use the smaller clip's frame size, the larger clip is scaled down to fit.
-            VideoInfo smaller = areaA <= areaB ? a : b;
-            p.targetWidth = even(smaller.orientedWidth());
-            p.targetHeight = even(smaller.orientedHeight());
+        if (!p.copyVideo && (!orientedSame || capNeeded)) {
+            p.targetWidth = tw;
+            p.targetHeight = th;
         }
         p.videoBitrate = pickBitrate(a, b, p.outputHevc);
+        if (!p.copyVideo && capNeeded) {
+            long maxArea = Math.max(areaA, areaB);
+            long scaled = (long) p.videoBitrate * ((long) tw * th) / Math.max(1, maxArea);
+            p.videoBitrate = (int) Math.max(1_500_000L, scaled);
+        }
 
         // ---- text ----
-        boolean noAudio = !a.hasAudio && !b.hasAudio;
+        boolean noAudio = !aAudio && !bAudio;
         boolean audioUntouched = p.copyAudio || noAudio;
         StringBuilder s = new StringBuilder("MP4 · ");
         if (p.copyVideo && audioUntouched) {
@@ -105,6 +133,7 @@ public final class VideoMerger {
             s.append("Video stream copy (original quality); audio converted to AAC");
         } else {
             s.append("Re-encode ").append(p.outputHevc ? "HEVC" : "H.264").append(" at high bitrate");
+            if (p.targetWidth > 0) s.append(" · ").append(p.targetWidth).append("×").append(p.targetHeight);
         }
         p.summary = s.toString();
 
@@ -123,7 +152,7 @@ public final class VideoMerger {
                 l.append(" because direct stream copy was not possible for these files");
             }
             l.append(". The result is high quality but not lossless.");
-            if (!p.copyVideo && p.targetWidth > 0) {
+            if (!p.copyVideo && p.targetWidth > 0 && !orientedSame && !capNeeded) {
                 l.append(" The larger clip is scaled down to ").append(p.targetWidth).append("×")
                         .append(p.targetHeight).append(" (nothing is upscaled), with black bars if the shapes differ.");
             }
@@ -132,11 +161,26 @@ public final class VideoMerger {
         return p;
     }
 
+    /** Length of the merged result in milliseconds (after trimming). */
+    public static long outputDurationMs(VideoInfo a, VideoInfo b) {
+        return a.effectiveDurationMs() + b.effectiveDurationMs();
+    }
+
     /** Builds the Composition for the given plan. */
     public static Composition buildComposition(VideoInfo a, VideoInfo b, Plan p) {
         List<EditedMediaItem> items = new ArrayList<>();
         for (VideoInfo info : new VideoInfo[]{a, b}) {
-            EditedMediaItem.Builder eb = new EditedMediaItem.Builder(MediaItem.fromUri(info.uri));
+            MediaItem.Builder mb = new MediaItem.Builder().setUri(info.uri);
+            if (info.isTrimmed()) {
+                MediaItem.ClippingConfiguration.Builder cc = new MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(info.trimStartMs);
+                if (info.trimEndMs > 0 && info.trimEndMs < info.durationMs) {
+                    cc.setEndPositionMs(info.trimEndMs);
+                }
+                mb.setClippingConfiguration(cc.build());
+            }
+            EditedMediaItem.Builder eb = new EditedMediaItem.Builder(mb.build());
+            if (info.muted) eb.setRemoveAudio(true);
             if (!p.copyVideo && p.targetWidth > 0) {
                 Effect fit = Presentation.createForWidthAndHeight(
                         p.targetWidth, p.targetHeight, Presentation.LAYOUT_SCALE_TO_FIT);
